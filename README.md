@@ -182,16 +182,15 @@ All inbound access is via a Cloudflare Tunnel. The tunnel is established outboun
 - Allowlist access model for the kids segment. Unapproved destinations are unreachable.
 - Local-first services. Cameras, voice processing, and home control run on site hardware, so a vendor cloud outage or account compromise does not disable or expose the site.
 - All inbound access is via a Cloudflare Tunnel. This applies to administration and to every application and website the lab publishes.
-- All public web pages are gated behind authentication. No dashboard, camera view, or control page is publicly reachable.
+- Public web pages are gated behind authentication, with one deliberate exception: the operator's public portfolio page, which serves no control or data function. No dashboard, camera view, or control page is publicly reachable.
 - Custom scripts execute routine work: scheduled updates, filter synchronization, health checks, and alert delivery. Each run is logged.
 - A watchdog monitors critical services. A stopped service is restarted or reported by alert. Failures are not silent.
 - A local Sentinel agent monitors server and camera events, including person detection and unknown-person flagging, and delivers alerts to the operator.
 - Tunnel traffic is monitored and logged in both directions.
 - A SIEM collects and correlates logs from all servers, the router, the DNS platform, and the tunnels. See Monitoring, SIEM, and active defense.
-- Server administration is isolated on a dedicated management segment, reachable from one named workstation only, with multi-factor authentication backed by a hardware security key. The same key protects the public page gate and VPN enrollment.
-- Server egress is allowlisted. Each server may reach only the destinations its function requires: update sources, tunnels, and named services.
-- Intrusion prevention inspection runs at the router edge, and threat intelligence feeds update the DNS blocklist on a schedule.
-- Backups include one rotating offline copy, disconnected except during its backup window, with a logged restore test every quarter.
+- Server administration is by SSH with key authentication only, and all remote administrative access enters through a single designated host, so shutting that one host down severs every administrative path into the site.
+- Intrusion detection inspection runs at the router edge, with alerts fed to the SIEM, and threat intelligence feeds update the DNS blocklist on a schedule.
+- Configuration and data backups are taken before significant changes, with copies held on more than one machine, so a single host failure does not take the only copy.
 
 ## Redundant gateways, multi-layer NAT, and the false gate
 
@@ -218,29 +217,28 @@ All inbound access is via a Cloudflare Tunnel. The tunnel is established outboun
 - Detection rules mapped to the MITRE ATT&CK framework, evaluated across all sources together, so activity that appears minor on one system is assessed in full context.
 - File integrity monitoring on system files. Unauthorized change generates an alert.
 - Vulnerability detection against installed packages, coordinated with the scheduled patch process.
-- Two-tier alerting: critical alerts are pushed immediately to the operator through a self-hosted notification service, and all remaining activity is consolidated into one daily email digest.
+- Critical alerts are pushed immediately to the operator through a self-hosted notification service. Remaining activity is reviewed in the SIEM console.
 
 **Active defense.** Automated response is deliberately narrow:
 
-- One automated action is enabled: repeated authentication failures from a single external address, observed across any monitored host, result in a temporary block of that address at the router edge, with a one-hour timeout. The block expires automatically.
-- Site address ranges, the VPN address pool, and the operator's own addresses are whitelisted in the response configuration before activation, so the system cannot block the site itself.
-- No automated action touches a local host, a camera, a VPN peer, or a running service. Those events alert the operator, who decides the response.
+- One automated action is enabled: repeated authentication failures against a server result in a temporary ban of the source address on that server, enforced by fail2ban.
+- No automated action touches a camera, a VPN peer, or a running service, and no network-level blocking is automated. Those events alert the operator, who decides the response.
 
 ## Resilience, endpoints, and recovery
 
-**SIEM log protection.** The SIEM operates on LAB-AI-01 and also monitors that host. To protect the record it produces, indexed logs are copied on a schedule to a second system. If LAB-AI-01 is compromised or fails, the log evidence survives on the copy.
+**SIEM log protection.** The SIEM operates on LAB-AI-01 and also monitors that host. Scheduled copies of the indexed logs to a second system are a planned control, listed under Future plans. Until that control is in place, the log record carries the same single-host exposure as the platform itself, and that exposure is accepted and documented.
 
-**Endpoint coverage.** Family workstations are enrolled in the SIEM with agents, and their patch status is verified centrally. Endpoints are the most common point of initial compromise, so they are monitored to the same standard as the servers.
+**Endpoint coverage.** The servers, the virtualization host, the DNS host, and the tunnel relay are enrolled in the SIEM with agents. Family workstations are not yet enrolled; extending agent coverage to them is a planned control, listed under Future plans.
 
-**Management segment.** Administration interfaces for the servers do not reside on the trusted LAN. They are placed on a dedicated management segment, reachable from one named workstation only, and authentication requires a hardware security key as the second factor. The same key requirement applies to the authentication gate for public pages and to VPN enrollment.
+**Management access.** Administration is by SSH with key authentication only, and remote administrative access enters the site through a single designated host, which acts as a one-point cutoff for all administrative paths. A dedicated management segment with hardware security key authentication is a planned control, listed under Future plans.
 
-**Server egress control.** Inbound policy is matched by outbound policy. Each server holds an egress allowlist limited to the destinations its role requires. A compromised server that cannot reach arbitrary external addresses cannot receive tasking or export data through an unapproved channel.
+**Server egress control.** Per-server egress allowlists are a planned control, listed under Future plans. They are not enforced today, and this document does not claim them as a current control.
 
-**Edge intrusion prevention.** In addition to policy filtering, traffic passing the router edge is inspected by a Suricata intrusion prevention service. Threat intelligence feeds update the DNS blocklist on a schedule, so known malicious domains are refused at resolution, before a connection is attempted.
+**Edge intrusion detection.** In addition to policy filtering, traffic crossing the router's WAN edge is inspected by a Suricata intrusion detection service running on the virtualization host, which receives a copy of the edge traffic. It runs the Emerging Threats Open rule set, updated nightly, and its alerts feed the SIEM as a monitored log source. Detection is passive: the service observes and alerts, and does not sit inline, so it cannot interrupt connectivity. Threat intelligence feeds update the DNS blocklist on a schedule, so known malicious domains are refused at resolution, before a connection is attempted.
 
-**Backup and recovery.** Backups are taken on a schedule for the servers and the hub. One copy is offline and rotating: it is connected only during its backup window and is otherwise physically disconnected, so ransomware or an intruder on the network cannot reach it. A restore from backup is tested and logged every quarter. The tested restore, not the backup job, is treated as the control.
+**Backup and recovery.** Backups are taken before significant changes and for critical data on a schedule, with copies held on more than one machine. A rotating offline copy, disconnected except during its backup window, with a restore tested and logged every quarter, is a planned control, listed under Future plans.
 
-**Response plans.** Written response plans, one page each, cover four cases: a compromised server, a lost phone, a vendor breach, and ransomware. Each plan names the order of actions and the controls to use, including one-button isolation, VPN device removal, the management segment, and restore from the offline copy. The plans are exercised on paper on a schedule, so the first use of each control is not during an incident.
+**Response plans.** Written one-page response plans are a planned control, listed under Future plans. Incident handling today follows the alerting tiers above: critical alerts reach the operator immediately, and one-button isolation is the first containment step.
 
 ## Home hub controller and one-button isolation
 
@@ -284,9 +282,19 @@ The home server hosts custom applications for the children, including a web plat
 - A lost remote device can be removed from the VPN without changes to the rest of the network.
 - An unrecognized device cannot join a trusted segment. It is assigned to the guest range, and only a manual, pinned assignment changes its segment.
 
+## Future plans
+
+The following controls are planned. They are not claimed as current controls anywhere in this document.
+
+**Quantum hardening.** Key exchange across the site is classical today: Curve25519 for the WireGuard tunnels and SSH, and elliptic curve Diffie-Hellman inside TLS. The migration path is to post-quantum key encapsulation (ML-KEM, NIST FIPS 203), adopted hybrid first, with classical and post-quantum exchange run together, as each layer of the stack supports it. SSH and TLS are expected to move first, because their mainstream implementations already ship hybrid post-quantum exchange. The WireGuard layer has no post-quantum option today and is tracked rather than replaced, because the tunnel design depends on it. The work starts with an inventory of every place key exchange happens, so no classical-only path is left by oversight.
+
+**Red teaming.** Offensive testing is planned as a standing practice, in two forms. First, exercises inside ARTEX, a sealed sandbox segment set aside for this purpose, where a deliberately vulnerable training application is the only permitted target. Second, scheduled penetration tests of the site itself with the toolkit staged on the relay host, run under the same change control as any other work. The first external penetration test, against the tunnel entry point, was completed in December 2026 and its findings were remediated; the exercises above turn that one-time test into a repeatable control.
+
+**Carried from the control roadmap.** Scheduled copies of SIEM logs to a second system; SIEM agents on family workstations; a dedicated management segment with hardware security key authentication for server administration, the public page gate, and VPN enrollment; per-server egress allowlists; a rotating offline backup with a tested restore every quarter; written one-page response plans for a compromised server, a lost phone, a vendor breach, and ransomware; a daily SIEM digest and continued detection tuning; and automated response at the router edge.
+
 ## Summary
 
-The security of this network rests primarily on layout. Devices are placed on segments that match their trust level and function, inter-segment traffic is denied by default, external access exists only through an authenticated tunnel, and vendor-dependent functions are either eliminated or isolated behind a single monitored path with a one-action cutoff. Monitoring, correlation, and one narrow automated response operate on top of that layout.
+The security of this network rests on layout first, and on active controls layered over it. Devices are placed on segments that match their trust level and function, inter-segment traffic is denied by default, external access exists only through an authenticated tunnel, and vendor-dependent functions are either eliminated or isolated behind a single monitored path with a one-action cutoff. Filtered DNS, edge intrusion detection, central logging and correlation, and key-only administration operate on top of that layout, and the device layer on the children's phones enforces policy independently of the network.
 
 ---
 
